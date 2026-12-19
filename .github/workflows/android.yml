@@ -16,7 +16,7 @@ jobs:
           node-version: 22
           cache: npm
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: 21
@@ -42,7 +42,15 @@ jobs:
         working-directory: android
         run: |
           chmod +x gradlew
-          ./gradlew assembleDebug --no-daemon
+          # Retry: Maven repositories occasionally rate-limit shared CI machines (HTTP 429).
+          for attempt in 1 2 3; do
+            if ./gradlew assembleDebug --no-daemon -I ../ci/mirror.init.gradle; then
+              exit 0
+            fi
+            echo "Gradle attempt $attempt failed; waiting 45 s before retrying"
+            sleep 45
+          done
+          exit 1
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
