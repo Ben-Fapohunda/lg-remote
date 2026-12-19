@@ -1,0 +1,19 @@
+// Gradle init script used by the CI build.
+//
+// GitHub's build machines share IP addresses, and Maven Central (repo.maven.apache.org)
+// sometimes answers them with "429 Too Many Requests". Gradle treats a 429 as a hard
+// failure instead of trying the next repository, so we put Google's public mirror of
+// Maven Central FIRST. If the mirror does not have an artifact (404), Gradle falls through
+// to the normal repositories listed in the project.
+def mirror = "https://maven-central.storage-download.googleapis.com/maven2/"
+
+allprojects {
+    buildscript {
+        repositories {
+            maven { url mirror }
+        }
+    }
+    repositories {
+        maven { url mirror }
+    }
+}
