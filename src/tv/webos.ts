@@ -30,6 +30,8 @@ export interface ClientOptions {
   onState?: (s: ConnState, msg?: string) => void;
   /** Override for tests. Defaults to the global WebSocket. */
   WebSocketImpl?: typeof WebSocket;
+  /** Use wss:// on port 3001 (newer firmware requires this for pairing). Default: plain ws on 3000. */
+  secure?: boolean;
   port?: number;
   requestTimeoutMs?: number;
   pairTimeoutMs?: number;
@@ -53,7 +55,10 @@ export class WebOsClient {
     return this.opts.WebSocketImpl ?? WebSocket;
   }
   private get port() {
-    return this.opts.port ?? 3000;
+    return this.opts.port ?? (this.opts.secure ? 3001 : 3000);
+  }
+  private get url() {
+    return `${this.opts.secure ? "wss" : "ws"}://${this.ip}:${this.port}`;
   }
 
   get isConnected() {
@@ -69,7 +74,7 @@ export class WebOsClient {
     return new Promise<void>((resolve, reject) => {
       let settled = false;
       let opened = false;
-      const url = `ws://${this.ip}:${this.port}`;
+      const url = this.url;
       const done = (err?: Error) => {
         if (settled) return;
         settled = true;
@@ -216,9 +221,15 @@ export class WebOsClient {
     }
   }
 
-  /** The TV returns a wss://…:3001 path on some firmware. A WebView cannot trust the TV's
-   *  self-signed certificate, so we rewrite it to the plain endpoint on port 3000. */
-  static normalizeSocketPath(path: string, ip: string, port = 3000): string {
+  /** Make the pointer-socket URL the TV returned match how we are connected. Plain mode (WebView):
+   *  rewrite wss://…:3001 to ws://ip:3000. Secure mode (native sockets): keep it wss://ip:3001. */
+  static normalizeSocketPath(path: string, ip: string, port = 3000, secure = false): string {
+    if (secure) {
+      return path
+        .replace(/^ws:/, "wss:")
+        .replace(/:3000(?=\/)/, `:${port}`)
+        .replace(/^wss:\/\/[^/:]+/, `wss://${ip}`);
+    }
     return path.replace(/^wss:/, "ws:").replace(/:3001(?=\/)/, `:${port}`).replace(/^ws:\/\/[^/:]+/, `ws://${ip}`);
   }
 
@@ -230,7 +241,7 @@ export class WebOsClient {
       const res = await this.request<{ socketPath: string }>(
         "com.webos.service.networkinput/getPointerInputSocket",
       );
-      const url = WebOsClient.normalizeSocketPath(res.socketPath, this.ip, this.port);
+      const url = WebOsClient.normalizeSocketPath(res.socketPath, this.ip, this.port, !!this.opts.secure);
       return await new Promise<WebSocket>((resolve, reject) => {
         const s = new this.WS(url);
         const t = setTimeout(() => {

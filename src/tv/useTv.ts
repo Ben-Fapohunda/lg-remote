@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Capacitor } from "@capacitor/core";
 import { WebOsClient, type AppInfo, type ConnState } from "./webos";
-import { loadKey, saveKey } from "../storage";
+import { NativeWebSocket } from "../native/nativeSocket";
+import { loadKey, saveKey, loadMode, saveMode, type Mode } from "../storage";
 
 export interface Tv {
   button(name: string): void;
@@ -15,6 +17,15 @@ export interface Tv {
   listApps(): Promise<AppInfo[]>;
 }
 
+/** In the installed app we use native sockets, which can do TLS to the TV. In a browser we can only do plain ws. */
+export const isNative = () => Capacitor.isNativePlatform();
+
+/** Newer webOS requires the secure port, so try it first, but start with whatever worked last time. */
+export function modeOrder(remembered: Mode | null, native: boolean): Mode[] {
+  if (!native) return ["ws"];
+  return remembered === "ws" ? ["ws", "wss"] : ["wss", "ws"];
+}
+
 /** Owns the TV connection: connects, auto-retries, reconnects when the app returns to the foreground. */
 export function useTv(ip: string | null) {
   const [state, setState] = useState<ConnState>("idle");
@@ -22,32 +33,56 @@ export function useTv(ip: string | null) {
   const clientRef = useRef<WebOsClient | null>(null);
   const retryRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const aliveRef = useRef(false);
+  const genRef = useRef(0);
 
   const connect = useCallback(async () => {
     if (!ip) return;
+    const gen = ++genRef.current;
     if (retryRef.current) clearTimeout(retryRef.current);
-    clientRef.current?.close(true);
-    const client = new WebOsClient(ip, loadKey(ip), {
-      onKey: (k) => saveKey(ip, k),
-      onState: (s, m) => {
-        if (clientRef.current !== client) return;
-        setState(s);
-        setMsg(m ?? "");
-        // connection dropped after being up -> try again shortly
-        if (s === "error" && aliveRef.current) {
-          retryRef.current = setTimeout(connect, 3000);
-        }
-      },
-    });
-    clientRef.current = client;
-    try {
-      await client.connect();
-    } catch {
-      /* state already reported through onState; schedule a retry */
-      if (aliveRef.current && clientRef.current === client) {
-        retryRef.current = setTimeout(connect, 4000);
+    clientRef.current?.close(false);
+    clientRef.current = null;
+
+    const native = isNative();
+    const errors: string[] = [];
+    setState("connecting");
+    setMsg(`Connecting to ${ip}…`);
+
+    for (const mode of modeOrder(loadMode(ip), native)) {
+      if (genRef.current !== gen) return; // a newer connect() took over
+      let up = false;
+      const client = new WebOsClient(ip, loadKey(ip), {
+        secure: mode === "wss",
+        WebSocketImpl: native ? (NativeWebSocket as unknown as typeof WebSocket) : undefined,
+        onKey: (k) => saveKey(ip, k),
+        onState: (s, m) => {
+          if (clientRef.current !== client || genRef.current !== gen) return;
+          if (s === "connected") up = true;
+          if (s === "error" && !up) return; // the loop below reports failed attempts
+          setState(s);
+          setMsg(m ?? "");
+          if (s === "error" && up && aliveRef.current) {
+            retryRef.current = setTimeout(connect, 3000); // dropped after being up
+          }
+        },
+      });
+      clientRef.current = client;
+      try {
+        await client.connect();
+        if (genRef.current === gen) saveMode(ip, mode);
+        return;
+      } catch (e: any) {
+        const m = String(e?.message ?? e);
+        errors.push(`${mode === "wss" ? "secure" : "plain"}: ${m}`);
+        client.close(false);
+        if (clientRef.current === client) clientRef.current = null;
+        if (m.includes("Timed out")) break; // you did not press Allow; do not prompt again on another port
       }
     }
+
+    if (genRef.current !== gen) return;
+    setState("error");
+    setMsg(errors.join(" | "));
+    if (aliveRef.current) retryRef.current = setTimeout(connect, 5000);
   }, [ip]);
 
   useEffect(() => {
@@ -61,6 +96,7 @@ export function useTv(ip: string | null) {
     document.addEventListener("visibilitychange", onVis);
     return () => {
       aliveRef.current = false;
+      genRef.current++;
       document.removeEventListener("visibilitychange", onVis);
       if (retryRef.current) clearTimeout(retryRef.current);
       clientRef.current?.close(true);

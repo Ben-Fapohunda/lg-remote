@@ -1,5 +1,7 @@
 import { useState } from "react";
-import { forgetKey, isValidIp, isValidMac, type Settings } from "./storage";
+import { forgetKey, forgetMode, isValidIp, isValidMac, type Settings } from "./storage";
+import { isNative } from "./tv/useTv";
+import { NativeWebSocket } from "./native/nativeSocket";
 import { runDiagnostics } from "./diagnostics";
 
 interface Props {
@@ -69,7 +71,13 @@ export function SettingsScreen({ initial, firstRun, onSave, onCancel }: Props) {
         onClick={async () => {
           setTesting(true);
           setDiag(["Testing…"]);
-          setDiag(await runDiagnostics(ip.trim()));
+          const native = isNative();
+          setDiag(
+            await runDiagnostics(ip.trim(), {
+              WS: native ? (NativeWebSocket as unknown as typeof WebSocket) : WebSocket,
+              via: native ? "native (Android)" : "browser",
+            }),
+          );
           setTesting(false);
         }}
       >
@@ -83,12 +91,16 @@ export function SettingsScreen({ initial, firstRun, onSave, onCancel }: Props) {
           style={{ width: "100%", marginTop: 12 }}
           onClick={() => {
             forgetKey(initial.ip);
+            forgetMode(initial.ip);
             setForgot(true);
           }}
         >
           {forgot ? "Pairing forgotten. Save to pair again" : "Forget pairing with this TV"}
         </button>
       )}
+      <p className="hint" style={{ marginTop: 20 }}>
+        Build 4 · native secure sockets
+      </p>
     </div>
   );
 }

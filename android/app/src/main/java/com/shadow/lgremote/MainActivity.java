@@ -9,6 +9,7 @@ public class MainActivity extends BridgeActivity {
     public void onCreate(Bundle savedInstanceState) {
         // Local plugins must be registered before super.onCreate()
         registerPlugin(WolPlugin.class);
+        registerPlugin(TvSocketPlugin.class);
         super.onCreate(savedInstanceState);
     }
 }
