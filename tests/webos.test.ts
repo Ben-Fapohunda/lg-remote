@@ -3,7 +3,7 @@ import { WebSocketServer, WebSocket as NodeWS } from "ws";
 import { WebOsClient } from "../src/tv/webos";
 
 /** A fake webOS TV: pairs, answers SSAP requests, exposes a pointer socket. */
-async function fakeTv(opts: { requireKey?: string; socketHost?: string } = {}) {
+async function fakeTv(opts: { requireKey?: string; socketHost?: string; hangUpOnRegister?: boolean } = {}) {
   const seen: string[] = [];
   const pointerFrames: string[] = [];
   const wss = new WebSocketServer({ port: 0, host: "127.0.0.1" });
@@ -16,6 +16,7 @@ async function fakeTv(opts: { requireKey?: string; socketHost?: string } = {}) {
     ws.on("message", (raw) => {
       const m = JSON.parse(String(raw));
       if (m.type === "register") {
+        if (opts.hangUpOnRegister) { ws.close(1008, "nope"); return; }
         if (opts.requireKey && m.payload["client-key"] !== opts.requireKey) {
           ws.send(JSON.stringify({ type: "response", id: m.id, payload: { pairingType: "PROMPT", returnValue: true } }));
           setTimeout(() => ws.send(JSON.stringify({ type: "registered", id: m.id, payload: { "client-key": opts.requireKey } })), 30);
@@ -181,5 +182,20 @@ describe("WebOsClient", () => {
     expect(tv.pointerFrames.at(-1)).toBe("type:button\nname:BACK\n\n");
     expect(tv.seen.filter((x) => x.includes("getPointerInputSocket")).length).toBe(2);
     c.close();
+  });
+
+  it("explains when the TV hangs up right after opening", async () => {
+    const tv = await fakeTv({ hangUpOnRegister: true });
+    const { c } = mk(tv);
+    await expect(c.connect()).rejects.toThrow(/TV closed the connection before pairing \(code 1008\)/);
+  });
+
+  it("explains when the socket never opens and names the URL", async () => {
+    const c = new WebOsClient("127.0.0.1", null, {
+      WebSocketImpl: NodeWS as unknown as typeof WebSocket,
+      port: 1,
+      pairTimeoutMs: 2000,
+    });
+    await expect(c.connect()).rejects.toThrow(/Cannot reach TV \(ws:\/\/127\.0\.0\.1:1\)/);
   });
 });

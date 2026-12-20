@@ -68,6 +68,8 @@ export class WebOsClient {
 
     return new Promise<void>((resolve, reject) => {
       let settled = false;
+      let opened = false;
+      const url = `ws://${this.ip}:${this.port}`;
       const done = (err?: Error) => {
         if (settled) return;
         settled = true;
@@ -81,7 +83,7 @@ export class WebOsClient {
         }
       };
 
-      const ws = new this.WS(`ws://${this.ip}:${this.port}`);
+      const ws = new this.WS(url);
       this.ws = ws;
 
       const pairTimer = setTimeout(
@@ -95,6 +97,7 @@ export class WebOsClient {
       );
 
       ws.onopen = () => {
+        opened = true;
         const payload: Record<string, unknown> = {
           forcePairing: false,
           pairingType: "PROMPT",
@@ -136,12 +139,23 @@ export class WebOsClient {
         else p.resolve(msg.payload ?? {});
       };
 
-      ws.onerror = () => done(new Error(`Cannot reach TV at ${this.ip}`));
-      ws.onclose = () => {
+      // Browsers hide the reason for a failed WebSocket, but we can still tell the
+      // two main cases apart: it never opened (network/blocked) vs the TV hung up.
+      const unreachable = () =>
+        new Error(`Cannot reach TV (${url}). Network or app is blocked from opening it`);
+      ws.onerror = () => {
+        if (!opened) done(unreachable());
+      };
+      ws.onclose = (ev) => {
         this.failPending(new Error("Connection closed"));
         this.closePointer();
-        if (!settled) done(new Error(`Cannot reach TV at ${this.ip}`));
-        else if (!this.closedByUs) this.opts.onState?.("error", "Disconnected");
+        if (!settled) {
+          done(
+            opened
+              ? new Error(`TV closed the connection before pairing (code ${ev?.code ?? "?"})`)
+              : unreachable(),
+          );
+        } else if (!this.closedByUs) this.opts.onState?.("error", "Disconnected");
       };
     });
   }

@@ -92,7 +92,7 @@ export function PadTab({ tv, sens }: { tv: Tv; sens: number }) {
         </span>
       </div>
       <div className="row c3">
-        <Key onFire={() => tv.button("BACK")}>⮌ Back</Key>
+        <Key onFire={() => tv.button("BACK")}>← Back</Key>
         <Key onFire={() => tv.button("HOME")}>⌂ Home</Key>
         <Key onFire={() => tv.click()}>Click</Key>
       </div>

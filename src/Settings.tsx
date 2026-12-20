@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { forgetKey, isValidIp, isValidMac, type Settings } from "./storage";
+import { runDiagnostics } from "./diagnostics";
 
 interface Props {
   initial: Settings;
@@ -13,6 +14,8 @@ export function SettingsScreen({ initial, firstRun, onSave, onCancel }: Props) {
   const [mac, setMac] = useState(initial.mac);
   const [sens, setSens] = useState(initial.sens);
   const [forgot, setForgot] = useState(false);
+  const [diag, setDiag] = useState<string[] | null>(null);
+  const [testing, setTesting] = useState(false);
 
   const ipOk = isValidIp(ip);
   const macOk = mac.trim() === "" || isValidMac(mac);
@@ -58,6 +61,21 @@ export function SettingsScreen({ initial, firstRun, onSave, onCancel }: Props) {
           {firstRun ? "Connect" : "Save"}
         </button>
       </div>
+
+      <button
+        className="k"
+        style={{ width: "100%", marginTop: 12, opacity: ipOk ? 1 : 0.4 }}
+        disabled={!ipOk || testing}
+        onClick={async () => {
+          setTesting(true);
+          setDiag(["Testing…"]);
+          setDiag(await runDiagnostics(ip.trim()));
+          setTesting(false);
+        }}
+      >
+        {testing ? "Testing…" : "Test connection"}
+      </button>
+      {diag && <pre className="diag">{diag.join("\n")}</pre>}
 
       {!firstRun && initial.ip && (
         <button

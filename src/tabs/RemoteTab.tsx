@@ -30,7 +30,7 @@ export function RemoteTab({ tv, onPowerOn }: Props) {
   return (
     <>
       <div className="row c3">
-        <Key className="red" onFire={() => window.confirm("Turn the TV off?") && tv.powerOff()}>⏻ Off</Key>
+        <Key className="red" onFire={() => window.confirm("Turn the TV off?") && tv.powerOff()}>Power off</Key>
         <Key onFire={onPowerOn}>Power on</Key>
         <Key onFire={b("MUTE")} label="Mute">🔇</Key>
       </div>
@@ -48,7 +48,7 @@ export function RemoteTab({ tv, onPowerOn }: Props) {
       </div>
 
       <div className="row c3">
-        <Key onFire={b("BACK")}>⮌ Back</Key>
+        <Key onFire={b("BACK")}>← Back</Key>
         <Key onFire={b("HOME")}>⌂ Home</Key>
         <Key onFire={b("EXIT")}>Exit</Key>
       </div>
